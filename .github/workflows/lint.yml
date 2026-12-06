@@ -41,7 +41,7 @@ jobs:
       - name: Install dependencies
         run: pdm install
       - name: Lint with black
-        uses: psf/black@258e7dbf348bc23cb70b8cdf693481c04634ebcc # stable
+        uses: psf/black@d90b523343f036139c25bec90a5f3cc13945b33f # stable
         with:
           options: "--check --verbose"
       - name: Lint with ruff
