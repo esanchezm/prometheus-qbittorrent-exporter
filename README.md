@@ -48,6 +48,7 @@ The application reads configuration using environment variables:
 | `QBITTORRENT_USER`         | `""`          | qbittorrent username |
 | `QBITTORRENT_PASS`         | `""`          | qbittorrent password |
 | `QBITTORRENT_API_KEY`      | `""`          | qBittorrent API key for qBittorrent >= 5.2. When set, it overrides `QBITTORRENT_USER`/`QBITTORRENT_PASS`. |
+| `QBITTORRENT_TIMEOUT`      | `4`           | Seconds each metric request waits for qBittorrent to accept the connection, and then for more of the response. It limits each wait, not a whole response or a scrape: a scrape makes several requests and retries a failed one, so keep this value well below the Prometheus scrape timeout. The logout after each scrape has its own 5 second timeout. When qBittorrent does not answer, the scrape reports `qbittorrent_up` as `0` and skips the torrent metrics |
 | `EXPORTER_ADDRESS`         | `0.0.0.0`     | Exporter listening IP address |
 | `EXPORTER_PORT`            | `8000`        | Exporter listening port |
 | `EXPORTER_LOG_LEVEL`       | `INFO`        | Log level. One of: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
