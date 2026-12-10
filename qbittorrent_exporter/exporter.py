@@ -1,5 +1,6 @@
 import faulthandler
 import logging
+import math
 import os
 import signal
 import sys
@@ -167,14 +168,19 @@ class QbittorrentMetricsCollector:
     def _fetch_maindata(self, client: Client) -> tuple[dict[str, Any], str]:
         """
         Fetches the server state, categories and torrents in one request, plus
-        the server version. Returns an empty dict when the server does not answer.
+        the server version. Returns an empty dict when the server does not answer,
+        and an empty version when only the version request fails.
         """
         try:
             maindata = dict(client.sync_maindata())
-            version = client.app.version
         except Exception as e:
             logger.error(f"Couldn't get server info: {e}")
             return {}, ""
+        try:
+            version = client.app.version
+        except Exception as e:
+            logger.error(f"Couldn't get server version: {e}")
+            version = ""
         return maindata, version
 
     def _get_qbittorrent_status_metrics(
@@ -258,6 +264,9 @@ class QbittorrentMetricsCollector:
     def _get_categories(self, maindata: dict[str, Any]) -> dict:
         """Returns the categories from a sync/maindata response."""
         categories = maindata.get("categories") or {}
+        # qBittorrent before 4.1.3 sends a list of category names.
+        if isinstance(categories, list):
+            return {name: {"name": name, "savePath": ""} for name in categories}
         return {key: dict(value) for key, value in categories.items()}
 
     def _get_torrents(self, maindata: dict[str, Any]) -> list[dict]:
@@ -370,8 +379,8 @@ def get_config() -> dict:
     except ValueError:
         logger.error("Invalid QBITTORRENT_TIMEOUT, must be a number of seconds")
         sys.exit(1)
-    if not timeout > 0:
-        logger.error("Invalid QBITTORRENT_TIMEOUT, must be greater than 0")
+    if not (math.isfinite(timeout) and timeout > 0):
+        logger.error("Invalid QBITTORRENT_TIMEOUT, must be a finite number above 0")
         sys.exit(1)
 
     return {

@@ -291,6 +291,37 @@ class TestQbittorrentMetricsCollector(unittest.TestCase):
             "",
         )
 
+    def test_collect_keeps_maindata_when_version_fails(self):
+        self.client.sync_maindata.return_value = {
+            "server_state": {"connection_status": "connected"},
+            "categories": {},
+            "torrents": {
+                "hash1": {
+                    "name": "Torrent 1",
+                    "size": 100,
+                    "downloaded": 50,
+                    "category": "",
+                    "state": TorrentStates.DOWNLOADING.value,
+                },
+            },
+        }
+        type(self.client.app).version = PropertyMock(
+            side_effect=Exception("Read timed out")
+        )
+
+        with self.assertLogs(level="ERROR") as logs:
+            metrics = {metric.name: metric for metric in self.collector.collect()}
+
+        up = metrics["qbittorrent_up"].samples[0]
+        self.assertTrue(up.value)
+        self.assertEqual(up.labels["version"], "")
+        self.assertIn("qbittorrent_torrents_count", metrics)
+        self.assertEqual(
+            [sample.value for sample in metrics["qbittorrent_torrent_size"].samples],
+            [100],
+        )
+        self.assertIn("Couldn't get server version", logs.output[0])
+
     def test_collect_reads_torrents_and_categories_from_maindata(self):
         self.client.sync_maindata.return_value = {
             "server_state": {"connection_status": "connected"},
@@ -494,6 +525,41 @@ class TestQbittorrentMetricsCollector(unittest.TestCase):
 
     def test_get_categories_missing(self):
         self.assertEqual(self.collector._get_categories({}), {})
+
+    def test_get_categories_list(self):
+        # qBittorrent before 4.1.3 sends the category names as a list.
+        categories = self.collector._get_categories({"categories": ["Movies", "Music"]})
+
+        self.assertEqual(
+            categories,
+            {
+                "Movies": {"name": "Movies", "savePath": ""},
+                "Music": {"name": "Music", "savePath": ""},
+            },
+        )
+
+    def test_collect_counts_categories_from_list(self):
+        self.client.sync_maindata.return_value = {
+            "server_state": {"connection_status": "connected"},
+            "categories": ["Movies"],
+            "torrents": {
+                "hash1": {
+                    "name": "Torrent 1",
+                    "size": 100,
+                    "downloaded": 50,
+                    "category": "Movies",
+                    "state": TorrentStates.DOWNLOADING.value,
+                },
+            },
+        }
+
+        metrics = {metric.name: metric for metric in self.collector.collect()}
+
+        counts = {
+            (sample.labels["category"], sample.labels["status"]): sample.value
+            for sample in metrics["qbittorrent_torrents_count"].samples
+        }
+        self.assertEqual(counts[("Movies", TorrentStates.DOWNLOADING.value)], 1)
 
     def test_get_torrents(self):
         maindata = {
@@ -742,7 +808,7 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(get_config()["timeout"], 2.5)
 
     def test_get_config_invalid_timeout(self):
-        for timeout in ("abc", "0", "-1", "nan"):
+        for timeout in ("abc", "0", "-1", "nan", "inf", "-inf", "1e309"):
             with (
                 self.subTest(timeout=timeout),
                 patch.dict(os.environ, {"QBITTORRENT_TIMEOUT": timeout}, clear=True),
